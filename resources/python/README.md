@@ -2,6 +2,8 @@
 
 The **PyTorch** backend enables streaming AI video upscaling using Real-ESRGAN on NVIDIA GPUs with CUDA. Unlike batch-based file extraction, this backend decodes and encodes frames through pipes so RAM usage remains flat regardless of video length.
 
+Linux release packages already include Python and PyTorch CUDA. AppImage and portable AppDir releases unpack their internal runtime archive offline on first launch and reuse the extracted cache; no separate Python download or installation is needed. The setup instructions below are for development or a custom environment.
+
 ## System Requirements
 
 - **GPU**: NVIDIA GPU with CUDA support
@@ -26,13 +28,15 @@ Visit [PyTorch Get Started](https://pytorch.org/get-started/locally/) for your s
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 ```
 
-### 3. Install Real-ESRGAN, Spandrel, and Dependencies
+### 3. Install Spandrel and Image Dependencies
 
 ```bash
-pip install basicsr realesrgan spandrel numpy opencv-python-headless
+pip install spandrel numpy opencv-python-headless
 ```
 
-> **Note on torchvision compatibility:**
+The workers load Real-ESRGAN model weights through Spandrel; the BasicSR, Real-ESRGAN, and face-restoration training packages are not required.
+
+> **Note for custom environments using BasicSR:**
 > In recent versions of `torchvision`, `torchvision.transforms.functional_tensor` was removed, which can cause older `basicsr` releases to throw an `ImportError`. TuxScale includes an automatic in-memory compatibility shim inside `tuxscale_upscale.py`. If you run into issues with external tools, installing `torchvision<=0.16.2` or upgrading `basicsr` resolves it.
 
 ### 4. Verify Installation
@@ -40,7 +44,7 @@ pip install basicsr realesrgan spandrel numpy opencv-python-headless
 Run this check in your terminal:
 
 ```bash
-python3 -c "import torch, spandrel, realesrgan; print('CUDA Available:', torch.cuda.is_available(), '| Device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'None')"
+python3 -c "import torch, spandrel, cv2; print('CUDA Available:', torch.cuda.is_available(), '| Device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'None')"
 ```
 
 ### 5. Configure TuxScale

@@ -15,6 +15,9 @@ mkdir -p "$appdir/usr/bin" "$appdir/usr/share/tuxscale/resources" \
   "$appdir/usr/share/applications" "$appdir/usr/share/metainfo" \
   "$appdir/usr/share/licenses/tuxscale" "$appdir/usr/share/icons/hicolor/512x512/apps"
 install -m755 "$project_dir/app/target/$binary_dir/tuxscale" "$appdir/usr/bin/tuxscale"
+if [[ "$profile" == release ]]; then
+  strip --strip-unneeded "$appdir/usr/bin/tuxscale"
+fi
 for resource in models python linux; do
   cp -a "$project_dir/resources/$resource" "$appdir/usr/share/tuxscale/resources/"
 done
@@ -50,29 +53,15 @@ install -m644 "$project_dir/LICENSE" "$appdir/usr/share/licenses/tuxscale/LICENS
 install -m644 "$project_dir/app/assets/icons/LICENSE" "$appdir/usr/share/licenses/tuxscale/Lucide-LICENSE"
 # AppImage tooling discovers the desktop entry and icon at the AppDir root.
 install -m644 "$project_dir/resources/icon.png" "$appdir/io.github.arrifat346afs.TuxScale.png"
-cat > "$appdir/AppRun" <<'APPRUN'
-#!/usr/bin/env sh
-HERE="$(dirname "$(readlink -f "$0")")"
-# Keep the host library search path so subprocesses such as FFmpeg and Python
-# can use their own libraries instead of the AppImage's bundled GUI libraries.
-# Missing and empty LD_LIBRARY_PATH are intentionally preserved separately.
-if [ -d "$HERE/usr/lib" ]; then
-  if [ "${TUXSCALE_APPIMAGE_ENV:-}" != 1 ]; then
-    if [ "${LD_LIBRARY_PATH+x}" = x ]; then
-      export TUXSCALE_ORIGINAL_LD_LIBRARY_PATH="$LD_LIBRARY_PATH"
-    else
-      unset TUXSCALE_ORIGINAL_LD_LIBRARY_PATH
-    fi
-  fi
-  export TUXSCALE_APPIMAGE_ENV=1
-  export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-fi
-exec "$HERE/usr/bin/tuxscale" "$@"
-APPRUN
-chmod 755 "$appdir/AppRun"
+install -m755 "$project_dir/app/scripts/apprun.sh" "$appdir/AppRun"
 
 if [[ "${TUXSCALE_SKIP_APPIMAGE:-0}" != 1 ]] && command -v appimagetool >/dev/null 2>&1; then
-  ARCH=x86_64 appimagetool "$appdir" "$(dirname "$appdir")/TuxScale-x86_64.AppImage"
+  bash "$project_dir/app/scripts/compress-python.sh" "$appdir"
+  ARCH=x86_64 appimagetool --comp zstd \
+    --mksquashfs-opt -b --mksquashfs-opt 1M \
+    --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
+    "$appdir" "$(dirname "$appdir")/TuxScale-x86_64.AppImage"
+  bash "$project_dir/app/scripts/check-package-sizes.sh" "$(dirname "$appdir")/TuxScale-x86_64.AppImage"
 else
   echo "Created AppDir at $appdir (install appimagetool to produce an AppImage)."
 fi

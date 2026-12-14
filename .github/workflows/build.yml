@@ -32,7 +32,7 @@ jobs:
             libxcb-xinput-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shm0-dev \
             libwayland-dev libvulkan-dev libssl-dev libasound2-dev libudev-dev \
             libdbus-1-dev libegl1-mesa-dev libgit2-dev zlib1g-dev ffmpeg \
-            ruby ruby-dev rpm libarchive-tools zstd squashfs-tools desktop-file-utils
+            ruby ruby-dev rpm libarchive-tools xz-utils squashfs-tools desktop-file-utils
           sudo gem install fpm --version 1.17.0 --no-document
 
       - name: Set up Rust
@@ -53,6 +53,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --manifest-path app/Cargo.toml -- --check
 
+      - name: Test packaging size limits and Python pruning
+        run: python3 -m unittest discover -s app/scripts/tests -v
+
       - name: Test native application
         run: cargo test --locked --manifest-path app/Cargo.toml
 
@@ -70,23 +73,57 @@ jobs:
           appdir=app/dist/TuxScale.AppDir
           test -x "$appdir/AppRun"
           test -x "$appdir/usr/bin/tuxscale"
-          test -x "$appdir/usr/share/tuxscale/resources/python-env/bin/python3"
+          test -s "$appdir/usr/share/tuxscale/resources/python-env.tar.xz"
           test -f "$appdir/usr/share/tuxscale/resources/python/tuxscale_upscale.py"
           test -f "$appdir/usr/share/tuxscale/resources/models/realesr-animevideov3.pth"
-          "$appdir/usr/share/tuxscale/resources/python-env/bin/python3" -c 'import torch, torchvision, realesrgan, basicsr, spandrel, numpy, cv2'
-          tar -tzf app/dist/TuxScale-linux-x86_64.tar.gz > "$RUNNER_TEMP/tuxscale-package-files.txt"
+          xz -t "$appdir/usr/share/tuxscale/resources/python-env.tar.xz"
+          tar -tJf "$appdir/usr/share/tuxscale/resources/python-env.tar.xz" > "$RUNNER_TEMP/tuxscale-python-files.txt"
+          grep -Fx 'python-env/bin/python3' "$RUNNER_TEMP/tuxscale-python-files.txt"
+          tar -tJf app/dist/TuxScale-linux-x86_64.tar.xz > "$RUNNER_TEMP/tuxscale-package-files.txt"
           grep -Fx 'TuxScale.AppDir/usr/bin/tuxscale' "$RUNNER_TEMP/tuxscale-package-files.txt"
-          grep -Fx 'TuxScale.AppDir/usr/share/tuxscale/resources/python-env/bin/python3' "$RUNNER_TEMP/tuxscale-package-files.txt"
+          grep -Fx 'TuxScale.AppDir/usr/share/tuxscale/resources/python-env.tar.xz' "$RUNNER_TEMP/tuxscale-package-files.txt"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tuxscale-native-linux
+          name: tuxscale-native-linux-appimage
           path: |
             app/dist/*.AppImage
+            app/dist/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuxscale-native-linux-deb
+          path: |
             app/dist/*.deb
+            app/dist/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuxscale-native-linux-rpm
+          path: |
             app/dist/*.rpm
-            app/dist/*.pkg.tar.zst
-            app/dist/*.tar.gz
+            app/dist/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuxscale-native-linux-arch
+          path: |
+            app/dist/*.pkg.tar.xz
+            app/dist/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuxscale-native-linux-portable
+          path: |
+            app/dist/TuxScale-linux-x86_64.tar.xz
             app/dist/SHA256SUMS
           compression-level: 0
           if-no-files-found: error
@@ -116,7 +153,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: tuxscale-native-linux
+          pattern: tuxscale-native-linux-*
+          merge-multiple: true
           path: dist
           run-id: ${{ inputs.release_run_id || github.run_id }}
           github-token: ${{ github.token }}
@@ -128,20 +166,9 @@ jobs:
         shell: bash
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
-          assets=()
-          for asset in dist/*.AppImage dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/*.tar.gz; do
-            test -s "$asset"
-            if (( $(stat -c %s "$asset") >= 2147483648 )); then
-              split -b 1900M -d -a 2 "$asset" "$asset.part"
-              cat "$asset".part* | cmp - "$asset"
-              rm "$asset"
-              assets+=("$asset".part*)
-            else
-              assets+=("$asset")
-            fi
-          done
+          assets=(dist/*.AppImage dist/*.deb dist/*.rpm dist/*.pkg.tar.xz dist/TuxScale-linux-x86_64.tar.xz)
+          bash app/scripts/check-package-sizes.sh "${assets[@]}"
           assets+=(dist/SHA256SUMS)
-          for asset in "${assets[@]}"; do test -s "$asset" && (( $(stat -c %s "$asset") < 2147483648 )); done
           created=false
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
@@ -157,4 +184,9 @@ jobs:
               sleep $((attempt * 10))
             done
           done
+          # A rerun of an existing release should leave complete downloads only.
+          legacy_parts="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name | select(test("^(TuxScale|tuxscale)[-_].*\\.(AppImage|deb|rpm|zst|gz|xz)\\.part[0-9]+$"))')"
+          while IFS= read -r part; do
+            if [[ -n "$part" ]]; then gh release delete-asset "$RELEASE_TAG" "$part" --yes; fi
+          done <<< "$legacy_parts"
           if "$created"; then gh release edit "$RELEASE_TAG" --draft=false; fi

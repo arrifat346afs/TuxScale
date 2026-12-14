@@ -15,7 +15,9 @@ pub(super) fn install_pytorch(
     events: &Sender<JobEvent>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<PathBuf, RunError> {
-    let bundled = project_root().join("resources/python-env/bin/python3");
+    let bundled = std::env::var_os("TUXSCALE_BUNDLED_PYTHON_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| project_root().join("resources/python-env/bin/python3"));
     if bundled.is_file() {
         log(
             events,

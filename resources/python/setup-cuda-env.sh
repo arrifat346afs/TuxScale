@@ -39,13 +39,14 @@ echo "PROGRESS:35:Upgrading pip and packaging tools..."
 # 3. Install PyTorch with CUDA 12.4
 echo "PROGRESS:50:Downloading and installing PyTorch with CUDA 12.4 (this may take a few minutes)..."
 "$PYTHON_BIN" -m pip install --no-cache-dir \
-  torch torchvision \
+  torch==2.6.0 torchvision==0.21.0 \
   --index-url https://download.pytorch.org/whl/cu124
 
-# 4. Install Real-ESRGAN, BasicSR, Spandrel, and NumPy
-echo "PROGRESS:75:Installing Real-ESRGAN, BasicSR, and Spandrel..."
+# 4. Install the workers' inference dependencies. Models are loaded through
+# Spandrel; the Real-ESRGAN/BasicSR training packages are not used by the workers.
+echo "PROGRESS:75:Installing Spandrel and image inference dependencies..."
 "$PYTHON_BIN" -m pip install --no-cache-dir \
-  basicsr realesrgan spandrel numpy opencv-python-headless \
+  spandrel==0.4.2 numpy opencv-python-headless packaging \
   --no-build-isolation
 
 # 5. Patch BasicSR compatibility with modern torchvision
@@ -74,7 +75,7 @@ EOF
 
 # 6. Verify environment
 echo "PROGRESS:88:Verifying PyTorch CUDA acceleration..."
-"$PYTHON_BIN" -c "import torch, torchvision, realesrgan, basicsr, spandrel, numpy, cv2; print('✓ Verification passed: Torch', torch.__version__, '| CUDA:', torch.version.cuda, '| Available:', torch.cuda.is_available())"
+"$PYTHON_BIN" -c "import torch, torchvision, spandrel, numpy, cv2; print('✓ Verification passed: Torch', torch.__version__, '| CUDA:', torch.version.cuda, '| Available:', torch.cuda.is_available())"
 
 # 7. Download default PyTorch model if missing
 WEIGHTS_PATH="$MODELS_DIR/realesr-animevideov3.pth"
