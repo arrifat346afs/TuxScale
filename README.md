@@ -66,7 +66,7 @@ GitHub Actions runs `bash app/scripts/package-formats.sh` to build AppImage, Deb
 Each package is a complete download containing Python and PyTorch CUDA. AppImage embeds an XZ-compressed Python runtime inside its Zstandard filesystem; the other download formats use XZ. Extraction tools are bundled with AppImage and AppDir, so first launch needs no system Python, tar, xz, or network access. Both packaging and publishing reject any file that reaches 2,000,000,000 bytes (2 GB), below GitHub's 2 GiB limit. Packages are never split. Download the format you want and `SHA256SUMS`, then verify it. For example:
 
 ```sh
-package=TuxScale-2.0.3-x86_64.AppImage
+package=TuxScale-2.1.0-x86_64.AppImage
 grep -F "  $package" SHA256SUMS | sha256sum -c -
 ```
 
