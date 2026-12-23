@@ -12,3 +12,19 @@ pub(super) fn progress(events: &Sender<JobEvent>, fraction: f32, stage: impl Int
         stage: stage.into(),
     });
 }
+
+pub(super) fn files(
+    events: &Sender<JobEvent>,
+    output: &std::path::Path,
+    completed: usize,
+    total: usize,
+) {
+    let _ = events.send_blocking(JobEvent::Files {
+        completed,
+        total,
+        folder: output
+            .parent()
+            .expect("safe_output includes a folder")
+            .to_owned(),
+    });
+}

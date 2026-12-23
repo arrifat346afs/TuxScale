@@ -4,6 +4,9 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         Ok(match path {
+            "terminal" => Some(Cow::Borrowed(
+                include_bytes!("../assets/icons/terminal.svg") as &[u8],
+            )),
             "video" => Some(Cow::Borrowed(
                 include_bytes!("../assets/icons/video.svg") as &[u8]
             )),

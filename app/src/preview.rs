@@ -5,6 +5,7 @@ use gpui::{prelude::*, *};
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 pub struct PreviewState {
+    resolutions: (Option<(u32, u32)>, Option<(u32, u32)>),
     pair: Option<(PathBuf, Option<PathBuf>)>,
     pub fraction: f32,
     pub dragging: bool,
@@ -14,6 +15,7 @@ pub struct PreviewState {
 impl Default for PreviewState {
     fn default() -> Self {
         Self {
+            resolutions: Default::default(),
             pair: None,
             fraction: 0.5,
             dragging: false,
@@ -98,6 +100,12 @@ impl TuxScale {
         let output = self.completed_output.clone();
         let pair = (input.clone(), output.clone());
         if self.ui.preview.pair.as_ref() != Some(&pair) {
+            self.ui.preview.resolutions = (
+                image::image_dimensions(&input).ok(),
+                output
+                    .as_ref()
+                    .and_then(|p| image::image_dimensions(p).ok()),
+            );
             self.ui.preview.pair = Some(pair);
             self.ui.preview.fraction = 0.5;
             self.ui.preview.dragging = false;
@@ -105,9 +113,7 @@ impl TuxScale {
         let mut preview = div()
             .id("image-preview")
             .relative()
-            .flex_1()
-            .min_h(rems(10.))
-            .w_full()
+            .size_full()
             .overflow_hidden();
         if let Some(output) = output {
             let focus = self
@@ -120,6 +126,7 @@ impl TuxScale {
             let bounds = self.ui.preview.bounds.clone();
             preview = preview
                 .track_focus(&focus)
+                .focus(|s| s.border_1().border_color(rgb(0x7ab0d0)))
                 .tab_index(0)
                 .cursor(CursorStyle::ResizeLeftRight)
                 .on_mouse_down(
@@ -178,57 +185,7 @@ impl TuxScale {
                         .absolute()
                         .size_full(),
                 )
-                .child(
-                    div()
-                        .absolute()
-                        .left_3()
-                        .top_3()
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .bg(rgba(0x101419dd))
-                        .text_xs()
-                        .child("Before"),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .right_3()
-                        .top_3()
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .bg(rgba(0x101419dd))
-                        .text_xs()
-                        .child("After"),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(relative(fraction))
-                        .top_0()
-                        .bottom_0()
-                        .ml(px(-1.))
-                        .w(px(2.))
-                        .bg(rgb(0xe5e9ee))
-                        .child(
-                            div()
-                                .absolute()
-                                .top(relative(0.5))
-                                .left(px(-15.))
-                                .mt(px(-16.))
-                                .size(px(32.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(rgb(0xe5e9ee))
-                                .bg(rgb(0x161c24))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_sm()
-                                .child("↔"),
-                        ),
-                );
+                .child(divider(fraction));
         } else {
             preview = preview.child(
                 img(input)
@@ -237,8 +194,125 @@ impl TuxScale {
                     .object_fit(ObjectFit::Contain),
             );
         }
-        preview.into_any_element()
+        let (before, after) = self.ui.preview.resolutions;
+        let resolution = |value: Option<(u32, u32)>| {
+            value
+                .map(|(w, h)| format!("{w} × {h}"))
+                .unwrap_or_else(|| "—".into())
+        };
+        let comparing = self.completed_output.is_some();
+        let fitted = canvas(
+            move |area, window, cx| {
+                let bounds = if let Some((w, h)) = before {
+                    ObjectFit::Contain
+                        .get_bounds(area, size(DevicePixels(w as i32), DevicePixels(h as i32)))
+                } else {
+                    area
+                };
+                let mut preview = preview
+                    .when(
+                        comparing
+                            && bounds.size.width > window.rem_size() * 11.
+                            && bounds.size.height > window.rem_size() * 6.,
+                        |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left_3()
+                                    .top_3()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgba(0x101419dd))
+                                    .text_xs()
+                                    .child("Before"),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .right_3()
+                                    .top_3()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgba(0x101419dd))
+                                    .text_xs()
+                                    .child("After"),
+                            )
+                        },
+                    )
+                    .into_any_element();
+                preview.prepaint_as_root(
+                    bounds.origin,
+                    bounds.size.map(AvailableSpace::Definite),
+                    window,
+                    cx,
+                );
+                preview
+            },
+            |_, mut preview, window, cx| preview.paint(window, cx),
+        )
+        .flex_1()
+        .min_h(px(32.))
+        .w_full();
+        div()
+            .flex_1()
+            .min_h(px(58.))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(fitted)
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .justify_between()
+                    .text_xs()
+                    .line_height(rems(1.))
+                    .text_color(rgb(0xabb8c8))
+                    .child(format!("Original: {}", resolution(before)))
+                    .when(self.completed_output.is_some(), |d| {
+                        d.child(format!("Result: {}", resolution(after)))
+                    }),
+            )
+            .into_any_element()
     }
+}
+
+pub(crate) fn divider(fraction: f32) -> Div {
+    // Keep the grip inside the viewport even at a full reveal.
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .absolute()
+                .left(relative(fraction))
+                .top_0()
+                .bottom_0()
+                .ml(px(-1.))
+                .w(px(2.))
+                .bg(rgb(0xe5e9ee)),
+        )
+        .child(div().w(relative(fraction)).min_w(px(16.)))
+        .child(
+            div()
+                .flex_shrink_0()
+                .mx(px(-16.))
+                .size(px(32.))
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(0xe5e9ee))
+                .bg(rgb(0x161c24))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .child("↔"),
+        )
+        .child(div().flex_1().min_w(px(16.)))
 }
 
 #[cfg(test)]
@@ -277,13 +351,20 @@ mod tests {
             .run(move |cx| {
                 cx.open_window(WindowOptions::default(), |window, cx| {
                     window.set_window_title("TuxScale Preview Test");
+                    if std::env::var_os("TUXSCALE_TEST_LOGS").is_some() {
+                        window.on_next_frame(|w, cx| {
+                            w.dispatch_keystroke(Keystroke::parse("ctrl-l").unwrap(), cx);
+                        });
+                    }
                     cx.new(|_| {
                         let mut app = TuxScale::default();
                         app.mode = crate::Mode::Image;
                         app.batch = false;
                         app.input = Some(PathBuf::from(input));
                         app.ui.preview_open = true;
-                        app.completed_output = output.map(PathBuf::from);
+                        if let Some(path) = output {
+                            app.apply_event(crate::JobEvent::Done(path.into()));
+                        }
                         app
                     })
                 })

@@ -103,7 +103,7 @@ impl TuxScale {
                     .child(self.dropdown("format", Field::Format, self.format.clone(), formats, cx))
                     .when(image && self.format != "png", |d| {
                         d.child(caption(format!("Quality  {}%", self.image_quality)))
-                            .child(self.slider(true, cx))
+                            .child(self.quality_slider(cx))
                     }),
             )
             .when(self.backend != "PyTorch", |d| {

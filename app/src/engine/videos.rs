@@ -1,7 +1,7 @@
 //! Video job iteration and audio export.
 use super::{JobEvent, JobRequest, RunError};
 use super::{
-    events::{log, progress},
+    events::{files, log, progress},
     media::{media_files, safe_output},
     ncnn::run_ncnn_video,
     process::{host_command, run_command},
@@ -51,11 +51,9 @@ pub(super) fn run_videos(
                 input.display()
             ),
         );
-        progress(
-            events,
-            index as f32 / inputs.len() as f32,
-            format!("Video {}/{}", index + 1, inputs.len()),
-        );
+        if index == 0 {
+            files(events, &output, 0, inputs.len());
+        }
         if audio_only {
             extract_audio(input, &output, &request.format, events, cancel)?;
         } else if choose_backend(&request.backend) == "pytorch" {
@@ -63,12 +61,11 @@ pub(super) fn run_videos(
         } else {
             run_ncnn_video(input, &output, request, events, cancel)?;
         }
+        if !output.is_file() {
+            return Err(format!("No output was created at {}", output.display()).into());
+        }
+        files(events, &output, index + 1, inputs.len());
         last_output = output;
-        progress(
-            events,
-            (index + 1) as f32 / inputs.len() as f32,
-            format!("Finished video {}/{}", index + 1, inputs.len()),
-        );
     }
     Ok(last_output)
 }

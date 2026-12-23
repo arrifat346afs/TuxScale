@@ -1,3 +1,4 @@
+mod actions;
 mod components;
 mod empty_state;
 mod inputs;
@@ -34,7 +35,11 @@ pub struct UiState {
     pub(super) video: crate::video_preview::VideoPreviewState,
     focus: Option<FocusHandle>,
     menu: Option<Menu>,
-    show_logs: bool,
+    pub(super) show_logs: bool,
+    log_scroll: ScrollHandle,
+    reading: Option<Vec<String>>,
+    drawer_height: Option<f32>,
+    resizing: Option<(f32, f32)>,
     status: String,
 }
 
@@ -45,7 +50,7 @@ impl TuxScale {
         }
         self.mode = mode;
         self.input = None;
-        self.completed_output = None;
+        self.reset_result();
         self.format = if mode == Mode::Image { "png" } else { "mp4" }.into();
         self.ui.menu = None;
         self.persist();
@@ -93,6 +98,9 @@ impl Render for TuxScale {
             window.focus(&f);
             self.ui.focus = Some(f);
         }
+        if window.focused(cx).is_none() {
+            window.focus(self.ui.focus.as_ref().unwrap());
+        }
         let viewport = window.viewport_size();
         let layout = crate::layout::Layout::new(
             f32::from(viewport.width),
@@ -112,6 +120,15 @@ impl Render for TuxScale {
         div()
             .id("tuxscale")
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if let Some((origin, max)) = this.ui.resizing {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        this.ui.drawer_height =
+                            Some((origin - f32::from(event.position.y)).clamp(92., max));
+                        cx.notify();
+                    } else {
+                        this.ui.resizing = None;
+                    }
+                }
                 if this.ui.preview.dragging {
                     if event.pressed_button == Some(MouseButton::Left) {
                         this.ui.preview.move_to(event.position);
@@ -124,6 +141,7 @@ impl Render for TuxScale {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
+                    this.ui.resizing = None;
                     if this.ui.preview.dragging {
                         this.ui.preview.dragging = false;
                         cx.notify();
@@ -133,6 +151,7 @@ impl Render for TuxScale {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
+                    this.ui.resizing = None;
                     this.ui.preview.dragging = false;
                     cx.notify();
                 }),
@@ -146,12 +165,20 @@ impl Render for TuxScale {
             .text_color(rgb(TEXT))
             .font_family("Geist")
             .text_sm()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+
                 if event.keystroke.modifiers.control && key == "l" {
                     this.ui.show_logs = !this.ui.show_logs;
                     cx.notify();
                     return;
+                }
+                if key == "tab" {
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev()
+                    } else {
+                        window.focus_next()
+                    }
                 }
                 let Some(menu) = this.ui.menu.as_mut() else {
                     return;
@@ -231,99 +258,6 @@ impl Render for TuxScale {
                     .border_color(rgb(BORDER))
                     .child(
                         div()
-                            .flex_shrink_0()
-                            .border_b_1()
-                            .border_color(rgb(BORDER))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_3()
-                                    .px_5()
-                                    .py_4()
-                                    .child(
-                                        div()
-                                            .size(logical(48.))
-                                            .rounded_2xl()
-                                            .border_1()
-                                            .border_color(rgb(BORDER))
-                                            .bg(rgb(BG))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                img(Arc::new(Image::from_bytes(
-                                                    ImageFormat::Png,
-                                                    include_bytes!("../assets/logo.png").to_vec(),
-                                                )))
-                                                .size(logical(40.))
-                                                .object_fit(ObjectFit::Contain),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .child(
-                                                div()
-                                                    .text_2xl()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child("TuxScale"),
-                                            )
-                                            .child(caption(if image {
-                                                "AI Image Upscaler"
-                                            } else {
-                                                "AI Video Upscaler"
-                                            })),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_center()
-                                    .pb_4()
-                                    .child(tab(
-                                        "Upscale",
-                                        !settings,
-                                        cx.listener(|this, _, _, cx| {
-                                            this.page = Page::Upscale;
-                                            this.ui.menu = None;
-                                            cx.notify();
-                                        }),
-                                    ))
-                                    .child(tab(
-                                        "Settings",
-                                        settings,
-                                        cx.listener(|this, _, _, cx| {
-                                            this.page = Page::Settings;
-                                            this.ui.menu = None;
-                                            this.refresh_status(cx);
-                                            cx.notify();
-                                        }),
-                                    )),
-                            ),
-                    )
-                    .when(compact, |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .py_2()
-                                .child(tab(
-                                    "Videos",
-                                    !image,
-                                    cx.listener(|this, _, _, cx| this.set_mode(Mode::Video, cx)),
-                                ))
-                                .child(tab(
-                                    "Images",
-                                    image,
-                                    cx.listener(|this, _, _, cx| this.set_mode(Mode::Image, cx)),
-                                )),
-                        )
-                    })
-                    .child(
-                        div()
                             .id("sidebar-scroll")
                             .w_full()
                             .flex()
@@ -331,9 +265,120 @@ impl Render for TuxScale {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .p_5()
-                            .child(controls),
-                    ),
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .border_b_1()
+                                    .border_color(rgb(BORDER))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_3()
+                                            .px_5()
+                                            .py_3()
+                                            .child(
+                                                div()
+                                                    .size(logical(40.))
+                                                    .rounded_md()
+                                                    .border_1()
+                                                    .border_color(rgb(BORDER))
+                                                    .bg(rgb(BG))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(
+                                                        img(Arc::new(Image::from_bytes(
+                                                            ImageFormat::Png,
+                                                            include_bytes!("../assets/logo.png")
+                                                                .to_vec(),
+                                                        )))
+                                                        .size(logical(40.))
+                                                        .object_fit(ObjectFit::Contain),
+                                                    ),
+                                            )
+                                            .child(
+                                                div().flex().flex_col().child(
+                                                    div()
+                                                        .text_xl()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .child("TuxScale"),
+                                                ),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .justify_center()
+                                            .pb_2()
+                                            .child(tab(
+                                                "Upscale",
+                                                !settings,
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.page = Page::Upscale;
+                                                    this.ui.menu = None;
+                                                    cx.notify();
+                                                }),
+                                            ))
+                                            .child(tab(
+                                                "Settings",
+                                                settings,
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.page = Page::Settings;
+                                                    this.ui.menu = None;
+                                                    this.refresh_status(cx);
+                                                    cx.notify();
+                                                }),
+                                            )),
+                                    ),
+                            )
+                            .when(compact, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .justify_center()
+                                        .flex_shrink_0()
+                                        .py_2()
+                                        .child(tab(
+                                            "Videos",
+                                            !image,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.set_mode(Mode::Video, cx)
+                                            }),
+                                        ))
+                                        .child(tab(
+                                            "Images",
+                                            image,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.set_mode(Mode::Image, cx)
+                                            }),
+                                        )),
+                                )
+                            })
+                            .child(div().flex_shrink_0().p_5().child(controls)),
+                    )
+                    .when(!settings, |d| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .border_t_1()
+                                .border_color(rgb(BORDER))
+                                .px_4()
+                                .py_3()
+                                .child(button(
+                                    if self.batch {
+                                        "Upscale batch"
+                                    } else if image {
+                                        "Upscale image"
+                                    } else {
+                                        "Upscale video"
+                                    },
+                                    true,
+                                    self.running || self.input.is_none(),
+                                    cx.listener(|this, _, w, cx| this.start_job(w, cx)),
+                                )),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -349,13 +394,6 @@ impl Render for TuxScale {
                     .when(compact, |d| d.h_auto().min_h_0().w_full())
                     .overflow_hidden()
                     .when(compact && !self.ui.preview_open, |d| d.hidden())
-                    .on_click(cx.listener(|this, e, w, cx| {
-                        if let ClickEvent::Mouse(mouse) = e {
-                            if mouse.up.click_count == 2 && !this.running {
-                                this.pick_input(w, cx);
-                            }
-                        }
-                    }))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                         if this.running {
                             return;
@@ -381,61 +419,68 @@ impl Render for TuxScale {
                             this.batch = p.is_dir();
                             this.input = Some(p.clone());
                             this.ui.preview_open = true;
-                            this.completed_output = None;
+                            this.reset_result();
                             this.persist();
                             cx.notify();
                         }
                     }))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_6()
-                            .flex()
-                            .p_1()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .bg(rgb(CARD))
-                            .child(tab(
-                                "Videos",
-                                !image,
-                                cx.listener(|this, _, _, cx| this.set_mode(Mode::Video, cx)),
-                            ))
-                            .child(tab(
-                                "Images",
-                                image,
-                                cx.listener(|this, _, _, cx| this.set_mode(Mode::Image, cx)),
-                            )),
+                    .when(
+                        !(compact && self.ui.show_logs && viewport.height < px(480.)),
+                        |d| {
+                            d.child(
+                                div()
+                                    .w_full()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px(px(layout.padding))
+                                    .py_3()
+                                    .child(div().min_w_0().flex_1().child(
+                                        if let Some(path) = &self.input {
+                                            filename("input-name", path)
+                                        } else {
+                                            div()
+                                                .child(if image {
+                                                    "Image preview"
+                                                } else {
+                                                    "Video preview"
+                                                })
+                                                .into_any_element()
+                                        },
+                                    ))
+                                    .child(tab(
+                                        "Videos",
+                                        !image,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_mode(Mode::Video, cx)
+                                        }),
+                                    ))
+                                    .child(tab(
+                                        "Images",
+                                        image,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_mode(Mode::Image, cx)
+                                        }),
+                                    )),
+                            )
+                        },
                     )
-                    .child(if self.input.is_none() && !self.running {
-                        self.empty_state(viewport)
+                    .child(if self.input.is_none() {
+                        self.empty_state(cx)
                     } else {
-                        let output = self.completed_output.clone();
                         let input = self.input.clone();
                         div()
                             .id("workspace-scroll")
                             .w_full()
-                            .h_full()
+                            .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .pt(logical(88.))
                             .px(px(layout.padding))
-                            .pb(px(layout.padding))
+                            .pb_2()
                             .flex()
                             .flex_col()
-                            .gap_4()
-                            .when(layout.short, |d| d.gap_2())
-                            .child(
-                                caption(
-                                    self.input
-                                        .as_ref()
-                                        .map(|p| p.display().to_string())
-                                        .unwrap_or_default(),
-                                )
-                                .w_full()
-                                .text_ellipsis()
-                                .flex_shrink_0(),
-                            )
+                            .gap_2()
                             .child(if image && !self.batch {
                                 self.image_preview(cx)
                             } else if !image && !self.batch {
@@ -447,7 +492,7 @@ impl Render for TuxScale {
                                     .items_center()
                                     .justify_center()
                                     .child(button(
-                                        "Open source preview",
+                                        "Open input folder",
                                         false,
                                         input.is_none(),
                                         cx.listener(move |_, _, _, cx| {
@@ -458,68 +503,18 @@ impl Render for TuxScale {
                                     ))
                                     .into_any_element()
                             })
-                            .child(caption(self.stage.clone()).flex_shrink_0())
-                            .child(
-                                div()
-                                    .h(logical(6.))
-                                    .flex_shrink_0()
-                                    .w_full()
-                                    .rounded_full()
-                                    .bg(rgb(SECONDARY))
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative(self.progress.clamp(0., 1.)))
-                                            .bg(rgb(PRIMARY)),
-                                    ),
-                            )
-                            .child(button(
-                                if self.ui.show_logs {
-                                    "Hide logs (Ctrl+L)"
-                                } else {
-                                    "Show logs (Ctrl+L)"
-                                },
-                                false,
-                                false,
-                                cx.listener(|this, _, _, cx| {
-                                    this.ui.show_logs = !this.ui.show_logs;
-                                    cx.notify();
-                                }),
-                            ))
-                            .when(self.ui.show_logs, |d| {
-                                d.child(
-                                    div()
-                                        .id("process-logs")
-                                        .h(px(layout.log_height))
-                                        .flex_shrink_0()
-                                        .min_w_0()
-                                        .overflow_y_scroll()
-                                        .bg(rgb(CARD))
-                                        .p_3()
-                                        .children(
-                                            self.logs
-                                                .iter()
-                                                .rev()
-                                                .take(100)
-                                                .map(|l| caption(l.clone())),
-                                        ),
-                                )
-                            })
-                            .when(output.is_some(), |d| {
-                                d.child(button(
-                                    "Open completed result",
-                                    false,
-                                    false,
-                                    cx.listener(move |_, _, _, cx| {
-                                        if let Some(p) = &output {
-                                            cx.open_with_system(p);
-                                        }
-                                    }),
-                                ))
-                            })
                             .into_any_element()
+                    })
+                    .when(!compact, |d| {
+                        d.child(self.footer(f32::from(viewport.height), cx))
                     }),
             )
+            .when(compact, |d| {
+                d.child(self.footer(
+                    f32::from(viewport.height) - 52. * self.interface_scale as f32 / 100.,
+                    cx,
+                ))
+            })
     }
 }
 

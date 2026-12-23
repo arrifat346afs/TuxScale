@@ -6,22 +6,19 @@ pub struct Layout {
     pub popup_width: f32,
     pub popup_height: f32,
     pub padding: f32,
-    pub log_height: f32,
-    pub short: bool,
 }
 impl Layout {
     pub fn new(width: f32, height: f32, percent: u16) -> Self {
         let scale = percent as f32 / 100.;
-        let compact = width < 760. * scale;
+        let compact = width < 820. * scale;
         let short = height < 650. * scale;
         let sidebar_width = if compact {
             width
         } else {
-            (width * 0.36).clamp(280. * scale, 352. * scale)
+            (width * 0.30).clamp(280. * scale, 360. * scale)
         };
         Self {
             compact,
-            short,
             sidebar_width,
             popup_width: (sidebar_width - 80. * scale)
                 .max(80.)
@@ -30,9 +27,8 @@ impl Layout {
             padding: if compact || short {
                 12. * scale
             } else {
-                32. * scale
+                20. * scale
             },
-            log_height: (160. * scale).min(height * 0.2),
         }
     }
 }

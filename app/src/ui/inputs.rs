@@ -36,7 +36,8 @@ impl TuxScale {
                         cx.notify();
                     }
                 }))
-                .h(logical(40.))
+                .h(logical(36.))
+                .focus(|s| s.border_color(rgb(PRIMARY)))
                 .min_w_0()
                 .flex_shrink_0()
                 .w_full()
@@ -44,7 +45,7 @@ impl TuxScale {
                 .flex()
                 .items_center()
                 .justify_between()
-                .rounded_xl()
+                .rounded_md()
                 .border_1()
                 .border_color(rgb(if open { PRIMARY } else { BORDER }))
                 .bg(rgb(SECONDARY))
@@ -87,7 +88,7 @@ impl TuxScale {
                     .max_h(px(self.ui.layout.popup_height))
                     .overflow_y_scroll()
                     .p_1()
-                    .rounded_xl()
+                    .rounded_md()
                     .border_1()
                     .border_color(rgb(BORDER))
                     .bg(rgb(POPOVER))
@@ -139,22 +140,14 @@ impl TuxScale {
         }
         container.into_any_element()
     }
-    pub(super) fn slider(&self, quality: bool, cx: &Context<Self>) -> AnyElement {
-        let (value, min, max) = if quality {
-            (self.image_quality as f32, 1., 100.)
-        } else {
-            (self.scale as f32, 1., 4.)
-        };
+    pub(super) fn quality_slider(&self, cx: &Context<Self>) -> AnyElement {
+        let (value, min, max) = (self.image_quality as f32, 1., 100.);
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let paint_bounds = bounds.clone();
         let down_bounds = bounds.clone();
         let disabled = self.running;
         div()
-            .id(if quality {
-                "quality-slider"
-            } else {
-                "scale-slider"
-            })
+            .id("quality-slider")
             .relative()
             .w_full()
             .h(logical(48.))
@@ -168,11 +161,7 @@ impl TuxScale {
                     let b = down_bounds.get();
                     let f = ((event.position.x - b.origin.x) / b.size.width).clamp(0., 1.);
                     let value = (min + f * (max - min)).round() as u8;
-                    if quality {
-                        this.image_quality = value;
-                    } else {
-                        this.scale = value;
-                    }
+                    this.image_quality = value;
                     this.persist();
                     cx.notify();
                 }),
@@ -184,11 +173,7 @@ impl TuxScale {
                 let b = bounds.get();
                 let f = ((event.position.x - b.origin.x) / b.size.width).clamp(0., 1.);
                 let value = (min + f * (max - min)).round() as u8;
-                if quality {
-                    this.image_quality = value;
-                } else {
-                    this.scale = value;
-                }
+                this.image_quality = value;
                 this.persist();
                 cx.notify();
             }))

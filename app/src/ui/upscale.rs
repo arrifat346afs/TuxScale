@@ -14,32 +14,16 @@ impl TuxScale {
                 (m, label)
             })
             .collect();
+        // Both workers resize the native model output to the requested target scale.
         div()
             .w_full()
             .min_w_0()
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .gap_6()
-            .child(toggle(
-                if image {
-                    "Batch Upscale (Folder)"
-                } else {
-                    "Batch Upscale"
-                },
-                self.batch,
-                self.running,
-                cx.listener(|this, _, _, cx| {
-                    this.batch = !this.batch;
-                    this.input = None;
-                    this.completed_output = None;
-                    this.persist();
-                    cx.notify();
-                }),
-            ))
+            .gap_5()
             .child(
-                panel()
-                    .child(caption("STEP 1"))
+                section("INPUT", "")
                     .child(button(
                         if self.batch {
                             "Select Folder"
@@ -52,30 +36,24 @@ impl TuxScale {
                         self.running,
                         cx.listener(|this, _, w, cx| this.pick_input(w, cx)),
                     ))
-                    .when_some(self.input.as_ref(), |d, p| {
-                        d.child(caption(
-                            p.file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .to_string(),
-                        ))
-                    }),
+                    .when_some(self.input.as_ref(), |d, path| {
+                        d.child(filename("selected-input", path))
+                    })
+                    .child(toggle(
+                        "Batch processing",
+                        self.batch,
+                        self.running,
+                        cx.listener(|this, _, _, cx| {
+                            this.batch = !this.batch;
+                            this.input = None;
+                            this.reset_result();
+                            this.persist();
+                            cx.notify();
+                        }),
+                    )),
             )
             .child(
-                panel()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child(caption("STEP 2"))
-                            .child(caption(if self.backend == "PyTorch" {
-                                "PyTorch"
-                            } else {
-                                "NCNN"
-                            })),
-                    )
-                    .child(caption("Select AI Model"))
+                section("UPSCALE SETTINGS", self.backend.clone())
                     .child(self.dropdown(
                         "model",
                         Field::Model,
@@ -83,9 +61,22 @@ impl TuxScale {
                         model_options,
                         cx,
                     ))
+                    .child(caption("Output scale"))
+                    .child(div().flex().gap_1().children((1..=4).map(|scale| {
+                        div().flex_1().child(button(
+                            ["1×", "2×", "3×", "4×"][scale as usize - 1],
+                            self.scale == scale,
+                            self.running,
+                            cx.listener(move |this, _, _, cx| {
+                                this.scale = scale;
+                                this.persist();
+                                cx.notify();
+                            }),
+                        ))
+                    })))
                     .when(self.backend != "PyTorch", |d| {
                         d.child(toggle(
-                            "TTA Mode",
+                            "TTA mode",
                             self.tta,
                             self.running,
                             cx.listener(|this, _, _, cx| {
@@ -94,59 +85,22 @@ impl TuxScale {
                                 cx.notify();
                             }),
                         ))
-                    })
-                    .child(
-                        div()
-                            .p_2()
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .rounded_sm()
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_between()
-                                    .child(caption(if image {
-                                        "Image Scale"
-                                    } else {
-                                        "Video Scale"
-                                    }))
-                                    .child(caption(format!("{}x", self.scale))),
-                            )
-                            .child(self.slider(false, cx)),
-                    ),
+                    }),
             )
             .child(
-                panel()
-                    .child(caption("STEP 3"))
-                    .child(caption("Defaults to 'upscaled' subfolder"))
+                section("OUTPUT", "")
                     .child(button(
                         "Set Output Folder",
                         false,
                         self.running,
                         cx.listener(|this, _, w, cx| this.pick_output(w, cx)),
                     ))
-                    .when_some(self.output.as_ref(), |d, p| {
-                        d.child(caption(p.display().to_string()))
+                    .child(if let Some(path) = &self.output {
+                        filename("output-name", path)
+                    } else {
+                        caption("upscaled/").into_any_element()
                     }),
             )
-            .child(panel().child(caption("STEP 4")).child(button(
-                if self.running {
-                    "Cancel processing"
-                } else {
-                    "Upscale"
-                },
-                true,
-                !self.running && self.input.is_none(),
-                cx.listener(|this, _, w, cx| {
-                    if let Some(cancel) = &this.cancellation {
-                        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-                        this.stage = "Cancelling…".into();
-                        cx.notify();
-                    } else {
-                        this.start_job(w, cx);
-                    }
-                }),
-            )))
             .into_any_element()
     }
 }

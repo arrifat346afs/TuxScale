@@ -5,5 +5,5 @@ pub(super) const POPOVER: u32 = 0x1c232d;
 pub(super) const SECONDARY: u32 = 0x1e2630;
 pub(super) const BORDER: u32 = 0x28313d;
 pub(super) const TEXT: u32 = 0xe5e9ee;
-pub(super) const MUTED: u32 = 0x8590a0;
+pub(super) const MUTED: u32 = 0xabb8c8;
 pub(super) const PRIMARY: u32 = 0x7ab0d0;

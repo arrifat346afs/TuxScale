@@ -1,7 +1,7 @@
 //! Image job iteration and backend dispatch.
 use super::{JobEvent, JobRequest, RunError};
 use super::{
-    events::{log, progress},
+    events::{files, log},
     media::{media_files, safe_output},
     ncnn::run_ncnn_image,
     pytorch::run_pytorch_image,
@@ -45,22 +45,19 @@ pub(super) fn run_images(
                 input.display()
             ),
         );
-        progress(
-            events,
-            index as f32 / inputs.len() as f32,
-            format!("Image {}/{}", index + 1, inputs.len()),
-        );
+        if index == 0 {
+            files(events, &output, 0, inputs.len());
+        }
         if choose_backend(&request.backend) == "pytorch" {
             run_pytorch_image(input, &output, request, events, cancel)?;
         } else {
             run_ncnn_image(input, &output, request, events, cancel)?;
         }
+        if !output.is_file() {
+            return Err(format!("No output was created at {}", output.display()).into());
+        }
+        files(events, &output, index + 1, inputs.len());
         last_output = output;
-        progress(
-            events,
-            (index + 1) as f32 / inputs.len() as f32,
-            format!("Finished image {}/{}", index + 1, inputs.len()),
-        );
     }
     Ok(last_output)
 }

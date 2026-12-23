@@ -279,29 +279,7 @@ impl TuxScale {
                                 .text_xs()
                                 .child("After"),
                         )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(relative(divider))
-                                .top_0()
-                                .bottom_0()
-                                .ml(px(-1.))
-                                .w(px(2.))
-                                .bg(rgb(0xe5e9ee))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(relative(0.5))
-                                        .left(px(-15.))
-                                        .size(px(32.))
-                                        .rounded_full()
-                                        .bg(rgb(0x161c24))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child("↔"),
-                                ),
-                        )
+                        .child(crate::preview::divider(divider))
                     })
                     .when(!self.ui.video.message.is_empty(), |d| {
                         d.child(

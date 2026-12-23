@@ -44,7 +44,15 @@ pub struct JobRequest {
 
 pub enum JobEvent {
     Log(String),
-    Progress { fraction: f32, stage: String },
+    Files {
+        completed: usize,
+        total: usize,
+        folder: PathBuf,
+    },
+    Progress {
+        fraction: f32,
+        stage: String,
+    },
     Done(PathBuf),
     Failed(String),
     Cancelled,
