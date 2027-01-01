@@ -6,6 +6,8 @@
 
 TuxScale uses GPUI for its desktop interface and Rust for job orchestration. NCNN/Vulkan and the existing Python/PyTorch CUDA workers perform inference. The application does not require Electron, Node.js, or JavaScript dependencies.
 
+![TuxScale in image batch mode with PyTorch and 2× upscaling selected](docs/tuxscale-batch-upscaling.png)
+
 ## Run
 
 Install a Rust toolchain and your distribution's GPUI build dependencies (C/C++ build tools, pkg-config, fontconfig, Vulkan, and X11/Wayland development libraries). The CI workflow lists the Ubuntu packages used for native builds.
@@ -68,7 +70,7 @@ GitHub Actions runs `bash app/scripts/package-formats.sh` to build AppImage, Deb
 Packaging and publishing reject any file that reaches 2,000,000,000 bytes (2 GB), below GitHub's 2 GiB limit. Packages are never split. Download the format you want and `SHA256SUMS`, then verify it. For example:
 
 ```sh
-package=TuxScale-2.1.0-x86_64.AppImage
+package=TuxScale-2.2.0-x86_64.AppImage
 grep -F "  $package" SHA256SUMS | sha256sum -c -
 ```
 
