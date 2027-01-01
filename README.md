@@ -65,7 +65,11 @@ bash app/scripts/package-linux.sh
 
 This creates `app/dist/TuxScale.AppDir`. If `appimagetool` is installed, it also creates an AppImage. The AppDir contains the native executable, models, NCNN binary, Python workers and setup scripts, desktop metadata and licenses. Use a clean AppDir when upgrading from a build with bundled Python.
 
-GitHub Actions runs `bash app/scripts/package-formats.sh` to build AppImage, Debian `.deb`, Fedora `.rpm`, Arch/Pacman `.pkg.tar.xz`, and AppDir `.tar.xz` archives, plus `SHA256SUMS`. Each format has its own complete Actions artifact so you can download only the package you need. A manual **Run workflow** on `main` or a matching version tag publishes all formats on the GitHub Releases page. The release tag follows the version in `app/Cargo.toml`; rerunning the workflow for the same version replaces its packages and removes old numbered parts after successful upload. To retry a successful build without rebuilding, enter its Actions run ID in the `release_run_id` workflow input; builds from before the single-file packaging change must be rebuilt. Local packaging requires FPM 1.17.0, Ruby, RPM tools, dpkg-deb, bsdtar, xz, and squashfs-tools; the workflow installs these dependencies.
+GitHub Actions runs `bash app/scripts/package-formats.sh` to build AppImage, Debian `.deb`, Fedora `.rpm`, Arch/Pacman `.pkg.tar.xz`, and AppDir `.tar.xz` archives, plus `SHA256SUMS`. Each format has its own Actions artifact.
+
+Successful builds on pushes to `main` or matching version tags automatically publish all five packages and checksums to GitHub Releases. Pull requests only build and test. The release tag follows the version in `app/Cargo.toml`. Another build of the same version replaces its downloads without moving the tag. Bump the version before pushing to create a separate release.
+
+To retry publication without rebuilding, use **Run workflow** on `main` and enter the successful build’s Actions run ID in `release_run_id`. Local packaging requires FPM 1.17.0, Ruby, RPM tools, dpkg-deb, bsdtar, xz, and squashfs-tools; the workflow installs these dependencies.
 
 Packaging and publishing reject any file that reaches 2,000,000,000 bytes (2 GB), below GitHub's 2 GiB limit. Packages are never split. Download the format you want and `SHA256SUMS`, then verify it. For example:
 

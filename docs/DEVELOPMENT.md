@@ -112,7 +112,7 @@ Native fixture tests require a display and their documented environment variable
 
 ## Packaging
 
-`app/scripts/package-linux.sh` creates the AppDir and optionally AppImage. `app/scripts/package-formats.sh` builds the Linux distribution formats. Ship worker and setup scripts without a Python runtime. `apprun.sh` launches the application directly. `app/scripts/check-package-sizes.sh` enforces a strict 2,000,000,000-byte download budget during packaging and release publication. Oversized packages fail instead of being split. The GitHub workflow compiles, checks and packages the application; manual runs on main or version tags can publish a release. Keep `app/Cargo.lock` committed and retain bundled licenses. Do not commit build outputs, virtual environments or caches.
+`app/scripts/package-linux.sh` creates the AppDir and optionally AppImage. `app/scripts/package-formats.sh` builds the Linux distribution formats. Ship worker and setup scripts without a Python runtime. `apprun.sh` launches the application directly. `app/scripts/check-package-sizes.sh` enforces a strict 2,000,000,000-byte download budget during packaging and release publication. Oversized packages fail instead of being split. Successful builds on pushes to `main` or matching version tags automatically publish packages and checksums. Pull requests only build and test. Keep `app/Cargo.lock` committed and retain bundled licenses. Do not commit build outputs, virtual environments or caches.
 
 
 ## Engine module boundaries and debugging

@@ -127,8 +127,14 @@ jobs:
           if-no-files-found: error
 
   release-linux:
-    if: always() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v')) && (needs.build-linux.result == 'success' || inputs.release_run_id != '')
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      (needs.build-linux.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.release_run_id != ''))
     needs: build-linux
+    concurrency: tuxscale-linux-release
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -167,13 +173,11 @@ jobs:
           assets=(dist/*.AppImage dist/*.deb dist/*.rpm dist/*.pkg.tar.xz dist/TuxScale-linux-x86_64.tar.xz)
           bash app/scripts/check-package-sizes.sh "${assets[@]}"
           assets+=(dist/SHA256SUMS)
-          created=false
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
               --title "TuxScale $RELEASE_TAG" \
               --generate-notes --draft
-            created=true
           fi
           for asset in "${assets[@]}"; do
             for attempt in 1 2 3; do
@@ -187,4 +191,7 @@ jobs:
           while IFS= read -r part; do
             if [[ -n "$part" ]]; then gh release delete-asset "$RELEASE_TAG" "$part" --yes; fi
           done <<< "$legacy_parts"
-          if "$created"; then gh release edit "$RELEASE_TAG" --draft=false; fi
+          draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
+          if [[ "$draft" == true ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false
+          fi
