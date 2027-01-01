@@ -446,6 +446,7 @@ mod tests {
                     window.set_window_title("TuxScale Video Preview Test");
                     cx.new(|_| {
                         let mut app = TuxScale::default();
+                        app.setup = None;
                         app.mode = Mode::Video;
                         app.batch = false;
                         app.input = Some(PathBuf::from(input));

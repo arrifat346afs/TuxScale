@@ -19,6 +19,7 @@ pub struct Preferences {
     pub pytorch_skip_duplicates: bool,
     pub image_quality: u8,
     pub custom_python_path: Option<PathBuf>,
+    pub python_modules: Vec<PathBuf>,
     pub batch_size: u16,
 }
 
@@ -40,6 +41,7 @@ impl Default for Preferences {
             pytorch_skip_duplicates: true,
             image_quality: 95,
             custom_python_path: None,
+            python_modules: Vec::new(),
             batch_size: 10,
         }
     }
@@ -60,12 +62,10 @@ pub fn load() -> Preferences {
         .unwrap_or_default()
 }
 
-pub fn save(preferences: &Preferences) {
+pub fn save(preferences: &Preferences) -> std::io::Result<()> {
     let target = config_file();
     if let Some(parent) = target.parent() {
-        let _ = fs::create_dir_all(parent);
+        fs::create_dir_all(parent)?;
     }
-    if let Ok(contents) = serde_json::to_vec_pretty(preferences) {
-        let _ = fs::write(target, contents);
-    }
+    fs::write(target, serde_json::to_vec_pretty(preferences)?)
 }

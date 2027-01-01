@@ -35,9 +35,11 @@ Video previews are muted and decoded at up to 960×540 for responsive playback; 
 
 ## Python and PyTorch
 
-Python is needed only for the PyTorch backend. The Rust app launches the image or video worker under `resources/python/` and reads its progress and logs.
+On first launch, complete Python setup before using either backend. Only PyTorch runs the Python workers during inference.
 
-Packaged builds include a Python and PyTorch CUDA environment alongside the native app; users do not need to install Python. AppImage and portable AppDir builds carry it in an internal XZ archive. Launching AppRun extracts it offline on first use to `${XDG_CACHE_HOME:-~/.cache}/tuxscale/python/<archive-hash>` and reuses it on later launches. Allow roughly 6 GB of writable cache space and extra time on the first launch. Debian, RPM, and Arch packages install the environment directly. Selection checks the executable chosen in Settings, `TUXSCALE_PYTHON_PATH`, then the bundled environment. Development builds can also use the TuxScale configuration environment, `~/.venvs/tuxscale`, or `python3` on `PATH`. Choose **PyTorch (CUDA)** in Settings and use **Refresh engine status** to inspect the resolved interpreter and CUDA availability.
+Select **Create a new environment**, choose a folder and click **Start setup** to download Python, PyTorch and CUDA libraries into a new `tuxscale-python` subfolder. Allow several GB of free space and an internet connection. The installer uses Bash, curl, tar, gzip and sha256sum. Alternatively, choose **Use an existing environment** and select a trusted environment folder with the worker dependencies installed. TuxScale checks only that folder for `bin/python3` or `bin/python`.
+
+TuxScale saves your choice after verification and asks again if the executable disappears. Under **Settings**, change the environment or move a TuxScale-managed folder to Trash (requires `gio`) and reinstall. Use **Refresh engine status** to check CUDA availability.
 
 See [Python setup](resources/python/README.md) if an environment is not already available. Python environments are not stored in Git.
 
@@ -59,18 +61,18 @@ The interactive native preview test is ignored by default because it needs a dis
 bash app/scripts/package-linux.sh
 ```
 
-This creates `app/dist/TuxScale.AppDir`. If `appimagetool` is installed, it also creates an AppImage. The AppDir contains the native executable, model files, NCNN binary, Python workers and their CUDA environment, desktop metadata, and licenses. `app/scripts/bundle-python.sh` reuses a prepared `resources/python-env` or builds one into the AppDir, retains the inference workers' dependencies, trims build headers, static libraries, tests, caches, and debug symbols, then verifies imports and both worker entry points. Unused training/face-restoration packages and the inactive OpenCV wheel are removed from the packaged copy. Every installed CUDA package and the retained packages' licenses are preserved. FFmpeg and the required graphics/system libraries must be available on the destination system.
+This creates `app/dist/TuxScale.AppDir`. If `appimagetool` is installed, it also creates an AppImage. The AppDir contains the native executable, models, NCNN binary, Python workers and setup scripts, desktop metadata and licenses. Use a clean AppDir when upgrading from a build with bundled Python.
 
 GitHub Actions runs `bash app/scripts/package-formats.sh` to build AppImage, Debian `.deb`, Fedora `.rpm`, Arch/Pacman `.pkg.tar.xz`, and AppDir `.tar.xz` archives, plus `SHA256SUMS`. Each format has its own complete Actions artifact so you can download only the package you need. A manual **Run workflow** on `main` or a matching version tag publishes all formats on the GitHub Releases page. The release tag follows the version in `app/Cargo.toml`; rerunning the workflow for the same version replaces its packages and removes old numbered parts after successful upload. To retry a successful build without rebuilding, enter its Actions run ID in the `release_run_id` workflow input; builds from before the single-file packaging change must be rebuilt. Local packaging requires FPM 1.17.0, Ruby, RPM tools, dpkg-deb, bsdtar, xz, and squashfs-tools; the workflow installs these dependencies.
 
-Each package is a complete download containing Python and PyTorch CUDA. AppImage embeds an XZ-compressed Python runtime inside its Zstandard filesystem; the other download formats use XZ. Extraction tools are bundled with AppImage and AppDir, so first launch needs no system Python, tar, xz, or network access. Both packaging and publishing reject any file that reaches 2,000,000,000 bytes (2 GB), below GitHub's 2 GiB limit. Packages are never split. Download the format you want and `SHA256SUMS`, then verify it. For example:
+Packaging and publishing reject any file that reaches 2,000,000,000 bytes (2 GB), below GitHub's 2 GiB limit. Packages are never split. Download the format you want and `SHA256SUMS`, then verify it. For example:
 
 ```sh
 package=TuxScale-2.1.0-x86_64.AppImage
 grep -F "  $package" SHA256SUMS | sha256sum -c -
 ```
 
-Release binaries target x86-64 and glibc 2.39 or newer (Ubuntu 24.04+, Fedora 40+, and current Arch Linux). AppImage includes linked application libraries and a Python/PyTorch CUDA environment but requires the host graphics drivers and FFmpeg. Package-manager formats declare their runtime dependencies and include the same Python environment.
+Release binaries target x86-64 and glibc 2.39 or newer (Ubuntu 24.04+, Fedora 40+, and current Arch Linux). AppImage includes linked application libraries and requires host graphics drivers and FFmpeg. All formats use the same first-launch Python setup.
 
 ## Project structure
 

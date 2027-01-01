@@ -72,25 +72,40 @@ impl TuxScale {
                         cx.listener(|this, _, _, cx| this.refresh_status(cx)),
                     ))
                     .child(button(
-                        "Choose Python executable",
+                        "Change Python environment",
                         false,
                         self.running,
-                        cx.listener(|this, _, w, cx| this.pick_python(w, cx)),
+                        cx.listener(|this, _, _, cx| {
+                            this.setup = Some(PythonSetup::default());
+                            cx.notify();
+                        }),
                     ))
                     .child(caption(
                         self.custom_python_path
                             .as_ref()
                             .map(|p| p.display().to_string())
-                            .unwrap_or("Auto-detect Python".into()),
+                            .unwrap_or_default(),
                     ))
-                    .when(!engine::is_packaged(), |panel| {
-                        panel.child(button(
-                            "Install PyTorch CUDA environment",
-                            false,
-                            self.running,
-                            cx.listener(|this, _, w, cx| this.start_installer(w, cx)),
-                        ))
-                    }),
+                    .when(
+                        self.custom_python_path
+                            .as_deref()
+                            .and_then(engine::managed_folder)
+                            .is_some(),
+                        |panel| {
+                            panel.child(button(
+                                "Remove environment…",
+                                false,
+                                self.running,
+                                cx.listener(|this, _, _, cx| {
+                                    this.setup = Some(PythonSetup {
+                                        removing: true,
+                                        ..Default::default()
+                                    });
+                                    cx.notify();
+                                }),
+                            ))
+                        },
+                    ),
             )
             .child(
                 panel()

@@ -1,50 +1,76 @@
-//! CUDA environment installation.
-use super::{JobEvent, RunError};
 use super::{
-    events::{log, progress},
-    process::{host_command, run_command},
-    runtime::{config_dir, installed_root, project_root},
+    JobEvent, JobRequest, RunError,
+    events::progress,
+    host_command,
+    process::run_command,
+    runtime::{project_root, python_command},
 };
 use async_channel::Sender;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
+pub(crate) fn managed_folder(python: &Path) -> Option<&Path> {
+    let folder = python.parent()?.parent()?;
+    (folder.is_absolute()
+        && folder.ends_with("tuxscale-python")
+        && python == folder.join("bin/python3")
+        && !folder.is_symlink()
+        && folder.join(".tuxscale-managed").is_file())
+    .then_some(folder)
+}
+
 pub(super) fn install_pytorch(
+    request: &JobRequest,
     events: &Sender<JobEvent>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<PathBuf, RunError> {
-    let bundled = std::env::var_os("TUXSCALE_BUNDLED_PYTHON_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| project_root().join("resources/python-env/bin/python3"));
-    if bundled.is_file() {
-        log(
+    let scripts = project_root().join("resources/python");
+    if let Some(path) = &request.custom_python_path {
+        progress(
             events,
-            format!("Using bundled Python at {}", bundled.display()),
+            0.5,
+            "Checking Python, worker imports and CUDA availability…",
         );
-        return Ok(bundled);
+        let result = host_command(python_command(Some(path))?)
+            .args(["-I", "-B"])
+            .arg(scripts.join("verify.py"))
+            .output()
+            .map_err(|e| format!("Could not run Python: {e}"))?;
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        if !result.status.success()
+            || !stdout
+                .lines()
+                .any(|line| line.starts_with("TuxScale ready:"))
+        {
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            return Err(format!(
+                "Verification failed: {}",
+                stderr
+                    .lines()
+                    .last()
+                    .unwrap_or("select a Python interpreter with the required packages.")
+            )
+            .into());
+        }
+        for line in stdout.lines() {
+            super::events::log(events, line.to_owned());
+        }
+        return Ok(path.clone());
     }
-    if installed_root().is_some() {
-        return Err(format!("Bundled Python is missing: {}", bundled.display()).into());
+    let target = &request.input;
+    if !target.is_absolute()
+        || !target.ends_with("tuxscale-python")
+        || target.exists()
+        || target.is_symlink()
+    {
+        return Err("Choose another location. Setup needs a new tuxscale-python folder.".into());
     }
-    let script = project_root().join("resources/python/setup-cuda-env.sh");
-    if !script.is_file() {
-        return Err(format!("PyTorch setup script is missing: {}", script.display()).into());
-    }
-    let config = config_dir().join("tuxscale");
-    let environment = config.join("pytorch-env");
-    let models = config.join("models");
-    log(
-        events,
-        format!(
-            "Installing the CUDA worker environment under {}",
-            environment.display()
-        ),
-    );
-    progress(events, 0.02, "Starting the PyTorch CUDA installer");
     let mut command = host_command("bash");
-    command.arg(script).arg(&environment).arg(models);
+    command.arg(scripts.join("setup-cuda-env.sh")).arg(target);
     run_command(command, events, cancel)?;
-    Ok(environment.join("bin/python3"))
+    let python = target.join("bin/python3");
+    python_command(Some(&python))?;
+    Ok(python)
 }

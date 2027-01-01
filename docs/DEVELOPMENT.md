@@ -76,7 +76,7 @@ The Upscale button builds a `JobRequest` from current settings. `launch_task` st
 
 The `engine/` modules choose the backend and construct commands. NCNN uses the bundled `upscayl-bin`; PyTorch uses the existing Python image or video worker in `resources/python`. FFmpeg handles video operations and audio handling. Python is required for PyTorch inference, but not for the GPUI interface.
 
-Python discovery supports a custom executable, environment configuration and existing TuxScale environments. Reuse a working environment through Settings. Runtime resources under `resources/models`, `resources/linux/bin` and `resources/python` must remain available in packages.
+`ui/setup.rs` gates the workspace until the user explicitly creates or verifies an environment. Only the saved executable is used. Runtime resources under `resources/models`, `resources/linux/bin` and `resources/python` must remain available in packages.
 
 The AppImage launcher saves the host library path before adding bundled GUI libraries. `host_command` restores that environment for Python, FFmpeg and FFprobe, preventing bundled GUI libraries from breaking host tools.
 
@@ -112,7 +112,7 @@ Native fixture tests require a display and their documented environment variable
 
 ## Packaging
 
-`app/scripts/package-linux.sh` creates the AppDir and optionally AppImage. `app/scripts/package-formats.sh` builds the Linux distribution formats. Python is trimmed only in the packaged copy, retaining CUDA libraries and licenses, then its imports, bundled model inference, and worker entry points are verified. Native packages install Python directly with XZ package compression. For AppImage and portable AppDir, `compress-python.sh` embeds an XZ runtime archive with extraction tools and their licenses; `apprun.sh` extracts it offline into a content-addressed cache and exports the interpreter path. Extraction uses staging directories and atomic rename to tolerate concurrent launches. AppImage uses Zstandard level 22 with 1 MiB blocks around this archive; the portable archive uses a fast XZ outer layer. `app/scripts/check-package-sizes.sh` enforces a strict 2,000,000,000-byte download budget during packaging and release publication. Oversized packages fail instead of being split. The GitHub workflow compiles, checks and packages the application; manual runs on main or version tags can publish a release. Keep `app/Cargo.lock` committed and retain bundled licenses. Do not commit build outputs, virtual environments or caches.
+`app/scripts/package-linux.sh` creates the AppDir and optionally AppImage. `app/scripts/package-formats.sh` builds the Linux distribution formats. Ship worker and setup scripts without a Python runtime. `apprun.sh` launches the application directly. `app/scripts/check-package-sizes.sh` enforces a strict 2,000,000,000-byte download budget during packaging and release publication. Oversized packages fail instead of being split. The GitHub workflow compiles, checks and packages the application; manual runs on main or version tags can publish a release. Keep `app/Cargo.lock` committed and retain bundled licenses. Do not commit build outputs, virtual environments or caches.
 
 
 ## Engine module boundaries and debugging

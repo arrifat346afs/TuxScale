@@ -16,7 +16,7 @@ common=(-s dir -n tuxscale -v "$version" --iteration 1 --architecture x86_64
   --license AGPL-3.0-only --maintainer 'Abdur Rahman Rifat <arrifat1235@gmail.com>'
   --url https://github.com/arrifat346afs/TuxScale
   --description 'Native Rust and GPUI AI image and video upscaler'
-  --force -C "$appdir")
+  --force -d bash -d curl -d tar -d gzip -C "$appdir")
 fpm "${common[@]}" -t deb --deb-compression xz --deb-compression-level 9 \
   -p "$dist/tuxscale_${version}_amd64.deb" \
   -d 'libc6 >= 2.39' -d libgcc-s1 -d libstdc++6 -d libgomp1 -d libxcb1 \
@@ -55,7 +55,6 @@ for soname in libfontconfig.so.1 libfreetype.so.6; do
 done
 # package-linux.sh supplies the shared launcher, including the original host
 # library path snapshot that Rust restores when starting system tools.
-bash "$project_dir/app/scripts/compress-python.sh" "$appdir"
 tool_dir="$(mktemp -d)"
 trap 'rm -rf "$tool_dir"' EXIT
 curl -fL --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o "$tool_dir/appimagetool"
@@ -65,7 +64,6 @@ ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool_dir/appimagetool" --comp zstd \
   --mksquashfs-opt -b --mksquashfs-opt 1M \
   --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
   "$appdir" "$dist/TuxScale-${version}-x86_64.AppImage"
-# Python is already compressed; use a fast outer layer for the AppDir archive.
 XZ_OPT='-T2 -1' tar -C "$dist" -cJf "$dist/TuxScale-linux-x86_64.tar.xz" TuxScale.AppDir
 
 bash "$project_dir/app/scripts/check-package-sizes.sh" \

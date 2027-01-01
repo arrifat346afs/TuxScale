@@ -358,6 +358,7 @@ mod tests {
                     }
                     cx.new(|_| {
                         let mut app = TuxScale::default();
+                        app.setup = None;
                         app.mode = crate::Mode::Image;
                         app.batch = false;
                         app.input = Some(PathBuf::from(input));

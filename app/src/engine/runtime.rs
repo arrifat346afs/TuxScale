@@ -18,10 +18,6 @@ pub(super) fn installed_root() -> Option<PathBuf> {
         .filter(|path| path.join("resources").is_dir())
 }
 
-pub(crate) fn is_packaged() -> bool {
-    installed_root().is_some()
-}
-
 pub(crate) fn project_root() -> PathBuf {
     installed_root().unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -65,8 +61,11 @@ pub(crate) fn runtime_summary(custom_python: Option<&Path>) -> String {
         .map(|s| s.success())
         .unwrap_or(false);
     let ffprobe = check_media_tool("ffprobe").is_ok();
-    let python = python_command(custom_python);
-    let pytorch = host_command(&python)
+    let Ok(python) = python_command(custom_python) else {
+        return "Python unavailable. Choose an environment in Settings.".into();
+    };
+    let pytorch = host_command(python)
+        .arg("-I")
         .args(["-c", "import torch; print('PyTorch ' + torch.__version__ + (' · CUDA ready · ' + torch.cuda.get_device_name(0) if torch.cuda.is_available() else ' · CUDA unavailable'))"])
         .output().ok().filter(|o| o.status.success())
         .and_then(|o| String::from_utf8(o.stdout).ok())
@@ -85,7 +84,7 @@ pub(crate) fn runtime_summary(custom_python: Option<&Path>) -> String {
         } else {
             "missing"
         },
-        python,
+        python.display(),
         pytorch
     )
 }
@@ -105,53 +104,22 @@ pub(super) fn check_media_tool(program: &str) -> Result<(), String> {
     }
 }
 
-pub(super) fn python_command(custom_path: Option<&Path>) -> String {
-    if let Some(custom) = custom_path {
-        if !custom.as_os_str().is_empty() {
-            return custom.to_string_lossy().into_owned();
-        }
-    }
-    if let Ok(custom) = std::env::var("TUXSCALE_PYTHON_PATH") {
-        if !custom.trim().is_empty() {
-            return custom;
-        }
-    }
-    if let Some(installed) = installed_root() {
-        return installed
-            .join("resources/python-env/bin/python3")
-            .to_string_lossy()
-            .into_owned();
-    }
-    let root = project_root();
-    let mut candidates = vec![
-        root.join("resources/python-env/bin/python3"),
-        root.join("resources/python-env/bin/python"),
-        config_dir().join("tuxscale/pytorch-env/bin/python3"),
-        config_dir().join("tuxscale/pytorch-env/bin/python"),
-    ];
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        // Also reuse the environments detected by the original application.
-        for directory in [
-            home.join(".config/tuxscale/pytorch-env"),
-            home.join(".venvs/tuxscale"),
-        ] {
-            candidates.push(directory.join("bin/python3"));
-            candidates.push(directory.join("bin/python"));
-        }
-    }
-    for candidate in candidates {
-        if candidate.is_file() {
-            return candidate.to_string_lossy().into_owned();
-        }
-    }
-    "python3".into()
+pub(crate) fn environment_python(folder: &Path) -> Option<PathBuf> {
+    // Preserve the virtual environment path even when Python is a symlink.
+    ["bin/python3", "bin/python"]
+        .into_iter()
+        .map(|name| folder.join(name))
+        .find(|path| python_command(Some(path)).is_ok())
 }
 
-pub(super) fn config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."))
+pub(crate) fn python_command(path: Option<&Path>) -> Result<&Path, &'static str> {
+    use std::os::unix::fs::PermissionsExt;
+    path.filter(|p| {
+        p.is_absolute()
+            && p.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+    .ok_or("Choose a working Python environment folder.")
 }
 
 pub(super) fn choose_backend(preference: &str) -> &'static str {
@@ -159,5 +127,28 @@ pub(super) fn choose_backend(preference: &str) -> &'static str {
         "pytorch"
     } else {
         "ncnn"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn finds_only_executable_python_inside_the_selected_environment() {
+        let root = std::env::temp_dir().join(format!("tuxscale env {}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("bin")).unwrap();
+        let python3 = root.join("bin/python3");
+        let python = root.join("bin/python");
+        fs::write(&python3, "").unwrap();
+        assert_eq!(environment_python(&root), None);
+        symlink(std::env::current_exe().unwrap(), &python).unwrap();
+        assert_eq!(environment_python(&root).as_ref(), Some(&python));
+        fs::remove_file(&python3).unwrap();
+        symlink(&python, &python3).unwrap();
+        assert_eq!(environment_python(&root), Some(python3));
+        fs::remove_dir_all(root).unwrap();
     }
 }

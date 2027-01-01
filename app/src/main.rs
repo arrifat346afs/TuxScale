@@ -30,6 +30,15 @@ enum Page {
     Settings,
 }
 
+#[derive(Default)]
+struct PythonSetup {
+    path: Option<PathBuf>,
+    modules: Vec<PathBuf>,
+    existing: bool,
+    error: Option<String>,
+    removing: bool,
+}
+
 struct TuxScale {
     ui: ui::UiState,
     interface_scale: u16,
@@ -47,6 +56,8 @@ struct TuxScale {
     pytorch_skip_duplicates: bool,
     image_quality: u8,
     custom_python_path: Option<PathBuf>,
+    python_modules: Vec<PathBuf>,
+    setup: Option<PythonSetup>,
     batch_size: u16,
     input: Option<PathBuf>,
     output: Option<PathBuf>,
@@ -64,7 +75,12 @@ struct TuxScale {
 
 impl Default for TuxScale {
     fn default() -> Self {
-        let mut saved = preferences::load();
+        Self::from_preferences(preferences::load())
+    }
+}
+
+impl TuxScale {
+    fn from_preferences(mut saved: preferences::Preferences) -> Self {
         let valid_formats: &[&str] = if saved.mode == "image" {
             &["png", "jpg", "webp"]
         } else {
@@ -84,6 +100,11 @@ impl Default for TuxScale {
                 .cloned()
                 .unwrap_or_else(|| "upscayl-standard-4x".into())
         };
+        let python = saved.custom_python_path.filter(|p| {
+            engine::python_command(Some(p)).is_ok()
+                && !saved.python_modules.is_empty()
+                && saved.python_modules.iter().all(|m| m.is_file())
+        });
         Self {
             ui: ui::UiState::default(),
             interface_scale: saved.interface_scale.clamp(60, 125),
@@ -104,7 +125,9 @@ impl Default for TuxScale {
             pytorch_encoder: saved.pytorch_encoder,
             pytorch_skip_duplicates: saved.pytorch_skip_duplicates,
             image_quality: saved.image_quality,
-            custom_python_path: saved.custom_python_path,
+            setup: python.is_none().then(PythonSetup::default),
+            custom_python_path: python,
+            python_modules: saved.python_modules,
             batch_size: saved.batch_size.max(1),
             input: None,
             output: saved.output,
@@ -145,6 +168,11 @@ impl TuxScale {
     }
 
     fn persist(&self) {
+        if let Err(err) = self.save_settings() {
+            eprintln!("Could not save settings: {err}");
+        }
+    }
+    fn save_settings(&self) -> std::io::Result<()> {
         preferences::save(&preferences::Preferences {
             interface_scale: self.interface_scale,
             mode: if self.mode == Mode::Image {
@@ -166,8 +194,9 @@ impl TuxScale {
             pytorch_skip_duplicates: self.pytorch_skip_duplicates,
             image_quality: self.image_quality,
             custom_python_path: self.custom_python_path.clone(),
+            python_modules: self.python_modules.clone(),
             batch_size: self.batch_size,
-        });
+        })
     }
     fn pick_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
@@ -237,26 +266,6 @@ impl TuxScale {
         .detach();
     }
 
-    fn pick_python(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Select Python executable".into()),
-        });
-        cx.spawn_in(window, async move |view, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
-                view.update(cx, |this, cx| {
-                    this.custom_python_path = paths.into_iter().next();
-                    this.persist();
-                    cx.notify();
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
     fn start_job(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.running {
             return;
@@ -297,23 +306,16 @@ impl TuxScale {
     }
 
     fn start_installer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let request = JobRequest {
-            mode: "installer".into(),
-            input: PathBuf::new(),
-            output: None,
-            backend: self.backend.clone(),
-            model: self.model.clone(),
-            scale: self.scale,
-            format: self.format.clone(),
-            tta: false,
-            tile_size: 0,
-            low_vram: false,
-            pytorch_encoder: self.pytorch_encoder.clone(),
-            pytorch_skip_duplicates: self.pytorch_skip_duplicates,
-            image_quality: self.image_quality,
-            custom_python_path: self.custom_python_path.clone(),
-            batch_size: self.batch_size,
+        let Some(setup) = &mut self.setup else { return };
+        let Some(path) = setup.path.clone() else {
+            return;
         };
+        setup.error = None;
+        setup.modules.clear();
+        let existing = setup.existing;
+        let mut request = self.job_request(path.clone());
+        request.mode = "installer".into();
+        request.custom_python_path = existing.then_some(path);
         self.launch_task(request, window, cx);
     }
 
@@ -325,7 +327,7 @@ impl TuxScale {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancellation = Some(cancel.clone());
         self.running = true;
-        self.ui.preview_open = true;
+        self.ui.preview_open = !installer;
         self.reset_result();
         self.installer = installer;
         self.stage = if installer {
@@ -372,6 +374,13 @@ impl TuxScale {
                 self.stage = "Upscaling".into();
             }
             JobEvent::Log(message) => {
+                if self.installer
+                    && let Some(setup) = &mut self.setup
+                    && let Some(files) = message.strip_prefix("TuxScale ready:")
+                {
+                    setup.modules = serde_json::from_str(files).unwrap_or_default();
+                    return;
+                }
                 // NCNN reports each image as a bare percentage. Video batches report per frame.
                 if self.mode == Mode::Image
                     && !self.installer
@@ -394,9 +403,33 @@ impl TuxScale {
             JobEvent::Done(path) => {
                 self.progress = Some(1.);
                 if self.installer {
-                    self.stage = "PyTorch environment ready".into();
-                    self.logs
-                        .push(format!("Python environment ready at {}", path.display()));
+                    let modules = self
+                        .setup
+                        .as_mut()
+                        .map(|s| std::mem::take(&mut s.modules))
+                        .unwrap_or_default();
+                    if modules.is_empty() || !modules.iter().all(|p| p.is_absolute() && p.is_file())
+                    {
+                        return self.apply_event(JobEvent::Failed(
+                            "Could not verify Python dependencies.".into(),
+                        ));
+                    }
+                    let old = self.custom_python_path.replace(path.clone());
+                    let previous_modules = std::mem::replace(&mut self.python_modules, modules);
+                    if let Err(err) = self.save_settings() {
+                        self.custom_python_path = old;
+                        self.python_modules = previous_modules;
+                        self.setup = Some(PythonSetup {
+                            path: Some(path),
+                            existing: true,
+                            error: Some(format!("Could not save settings: {err}")),
+                            ..Default::default()
+                        });
+                    } else {
+                        self.setup = None;
+                        self.ui.status = "Python environment verified".into();
+                    }
+                    self.reset_result();
                 } else {
                     self.stage = "Upscale complete".into();
                     self.completed_output = Some(path.clone());
@@ -404,6 +437,16 @@ impl TuxScale {
                 }
             }
             JobEvent::Failed(message) => {
+                if self.installer
+                    && let Some(setup) = &mut self.setup
+                {
+                    let detail = self
+                        .logs
+                        .last()
+                        .filter(|_| message.starts_with("Worker exited"))
+                        .cloned();
+                    setup.error = Some(detail.unwrap_or_else(|| message.clone()));
+                }
                 self.failed = true;
                 self.stage = "Failed".into();
                 self.logs.push(format!("Error: {message}"));
@@ -450,6 +493,80 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verified_environment_survives_restart() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        // Run with isolated settings so the test never writes user preferences.
+        if let Some(root) = std::env::var_os("TUXSCALE_TEST_SETUP_ROOT") {
+            let root = PathBuf::from(root);
+            assert_eq!(
+                std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+                Some(root.as_os_str())
+            );
+            let python = root.join("python");
+            let module = root.join("torch.py");
+            fs::write(&module, "").unwrap();
+            fs::write(
+                &python,
+                "#!/bin/sh\nprintf 'TuxScale ready:[\"%s/torch.py\"]\\n' \"$XDG_CONFIG_HOME\"\n",
+            )
+            .unwrap();
+            fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+            let mut app = TuxScale::default();
+            assert!(app.setup.is_some());
+            app.installer = true;
+            let mut request = app.job_request(python.clone());
+            request.mode = "installer".into();
+            request.custom_python_path = Some(python.clone());
+            let (tx, rx) = async_channel::unbounded();
+            engine::run(request, tx, Arc::new(AtomicBool::new(false)));
+            while let Ok(event) = rx.recv_blocking() {
+                app.apply_event(event);
+            }
+            assert!(app.setup.is_none(), "{:?}", app.logs);
+            fs::write(&python, "#!/bin/sh\nexit 1\n").unwrap();
+            let reopened = TuxScale::default();
+            assert!(reopened.setup.is_none());
+            assert_eq!(reopened.custom_python_path, Some(python));
+            fs::remove_file(module).unwrap();
+            assert!(TuxScale::default().setup.is_some());
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("tuxscale setup {}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::verified_environment_survives_restart"])
+            .env("XDG_CONFIG_HOME", &root)
+            .env("TUXSCALE_TEST_SETUP_ROOT", &root)
+            .status()
+            .unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn setup_requires_explicit_verification_and_a_live_executable() {
+        let mut saved = preferences::Preferences::default();
+        let mut app = TuxScale::from_preferences(saved.clone());
+        assert!(app.setup.as_ref().unwrap().path.is_none());
+        app.installer = true;
+        app.apply_event(JobEvent::Failed("missing torch".into()));
+        assert_eq!(app.setup.unwrap().error.as_deref(), Some("missing torch"));
+        saved.custom_python_path = Some(std::env::current_exe().unwrap());
+        assert!(TuxScale::from_preferences(saved.clone()).setup.is_some());
+        saved.python_modules = vec![std::env::current_exe().unwrap()];
+        assert!(TuxScale::from_preferences(saved.clone()).setup.is_none());
+        saved
+            .python_modules
+            .push("/missing/torch/__init__.py".into());
+        assert!(TuxScale::from_preferences(saved.clone()).setup.is_some());
+        saved.python_modules.pop();
+        saved.custom_python_path = Some("/missing/tuxscale/python3".into());
+        assert!(TuxScale::from_preferences(saved).setup.is_some());
+        assert!(engine::python_command(None).is_err());
+        assert!(engine::python_command(Some("python3".as_ref())).is_err());
+    }
 
     #[test]
     #[ignore = "requires Vulkan and bundled NCNN weights"]

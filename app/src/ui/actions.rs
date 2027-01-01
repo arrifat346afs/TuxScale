@@ -87,8 +87,7 @@ impl TuxScale {
     }
 
     pub(super) fn footer(&mut self, height: f32, cx: &Context<Self>) -> impl IntoElement {
-        let success = self.completed_output.is_some()
-            || (self.installer && self.progress == Some(1.) && !self.running && !self.failed);
+        let success = self.completed_output.is_some();
         let color = if self.failed {
             0xff9999
         } else if success {
@@ -298,13 +297,7 @@ impl TuxScale {
                             "Retry",
                             None,
                             true,
-                            cx.listener(|this, _, w, cx| {
-                                if this.installer {
-                                    this.start_installer(w, cx)
-                                } else {
-                                    this.start_job(w, cx)
-                                }
-                            }),
+                            cx.listener(|this, _, w, cx| this.start_job(w, cx)),
                         ))
                     })
                     .when_some(self.completed_output.clone(), |d, path| {

@@ -2,7 +2,7 @@
 
 The **PyTorch** backend enables streaming AI video upscaling using Real-ESRGAN on NVIDIA GPUs with CUDA. Unlike batch-based file extraction, this backend decodes and encodes frames through pipes so RAM usage remains flat regardless of video length.
 
-Linux release packages already include Python and PyTorch CUDA. AppImage and portable AppDir releases unpack their internal runtime archive offline on first launch and reuse the extracted cache; no separate Python download or installation is needed. The setup instructions below are for development or a custom environment.
+On first launch select a folder and click **Start setup** to install the dependencies into a new `tuxscale-python` subfolder. To prepare a custom environment instead, follow the steps below.
 
 ## System Requirements
 
@@ -31,7 +31,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 ### 3. Install Spandrel and Image Dependencies
 
 ```bash
-pip install spandrel numpy opencv-python-headless
+pip install spandrel numpy opencv-python-headless packaging pillow
 ```
 
 The workers load Real-ESRGAN model weights through Spandrel; the BasicSR, Real-ESRGAN, and face-restoration training packages are not required.
@@ -49,12 +49,9 @@ python3 -c "import torch, spandrel, cv2; print('CUDA Available:', torch.cuda.is_
 
 ### 5. Configure TuxScale
 
-1. Open TuxScale and navigate to the **Settings** tab.
-2. Under **Backend**, select **PyTorch (CUDA)**.
-3. If you installed packages in a custom virtual environment (e.g., `~/.venvs/tuxscale-pytorch`), enter the path to that Python interpreter in **Custom Python Path**:
-   ```
-   /home/yourusername/.venvs/tuxscale-pytorch/bin/python3
-   ```
+1. Open TuxScale. If already configured, open **Settings → Change Python environment**.
+2. Click **Use an existing environment** and select the environment folder (for example, `~/.venvs/tuxscale-pytorch`). TuxScale will find `bin/python3` or `bin/python` inside it.
+3. Click **Verify and continue**, then select **PyTorch (CUDA)** in Settings.
 4. Use **Refresh engine status** to verify the Python interpreter and CUDA availability.
 
 ## Model Weights

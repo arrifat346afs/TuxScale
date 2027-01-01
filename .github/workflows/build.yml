@@ -53,7 +53,7 @@ jobs:
       - name: Check formatting
         run: cargo fmt --manifest-path app/Cargo.toml -- --check
 
-      - name: Test packaging size limits and Python pruning
+      - name: Test packaging and Python setup
         run: python3 -m unittest discover -s app/scripts/tests -v
 
       - name: Test native application
@@ -73,15 +73,13 @@ jobs:
           appdir=app/dist/TuxScale.AppDir
           test -x "$appdir/AppRun"
           test -x "$appdir/usr/bin/tuxscale"
-          test -s "$appdir/usr/share/tuxscale/resources/python-env.tar.xz"
+          test -f "$appdir/usr/share/tuxscale/resources/python/setup-cuda-env.sh"
+          test -f "$appdir/usr/share/tuxscale/resources/python/verify.py"
           test -f "$appdir/usr/share/tuxscale/resources/python/tuxscale_upscale.py"
           test -f "$appdir/usr/share/tuxscale/resources/models/realesr-animevideov3.pth"
-          xz -t "$appdir/usr/share/tuxscale/resources/python-env.tar.xz"
-          tar -tJf "$appdir/usr/share/tuxscale/resources/python-env.tar.xz" > "$RUNNER_TEMP/tuxscale-python-files.txt"
-          grep -Fx 'python-env/bin/python3' "$RUNNER_TEMP/tuxscale-python-files.txt"
           tar -tJf app/dist/TuxScale-linux-x86_64.tar.xz > "$RUNNER_TEMP/tuxscale-package-files.txt"
           grep -Fx 'TuxScale.AppDir/usr/bin/tuxscale' "$RUNNER_TEMP/tuxscale-package-files.txt"
-          grep -Fx 'TuxScale.AppDir/usr/share/tuxscale/resources/python-env.tar.xz' "$RUNNER_TEMP/tuxscale-package-files.txt"
+          if grep -F 'resources/python-env' "$RUNNER_TEMP/tuxscale-package-files.txt"; then exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:

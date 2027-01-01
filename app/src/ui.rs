@@ -3,6 +3,7 @@ mod components;
 mod empty_state;
 mod inputs;
 mod settings;
+mod setup;
 mod theme;
 mod upscale;
 
@@ -40,7 +41,7 @@ pub struct UiState {
     reading: Option<Vec<String>>,
     drawer_height: Option<f32>,
     resizing: Option<(f32, f32)>,
-    status: String,
+    pub(super) status: String,
 }
 
 impl TuxScale {
@@ -100,6 +101,9 @@ impl Render for TuxScale {
         }
         if window.focused(cx).is_none() {
             window.focus(self.ui.focus.as_ref().unwrap());
+        }
+        if let Some(setup) = &self.setup {
+            return self.setup_dialog(setup, cx);
         }
         let viewport = window.viewport_size();
         let layout = crate::layout::Layout::new(
@@ -534,6 +538,7 @@ mod layout_fixture {
                     window.set_window_title("TuxScale Layout Fixture");
                     cx.new(|_| {
                         let mut app = TuxScale::default();
+                        app.setup = None;
                         app.page = Page::Settings;
                         app.interface_scale = std::env::var("TUXSCALE_LAYOUT_SCALE")
                             .ok()

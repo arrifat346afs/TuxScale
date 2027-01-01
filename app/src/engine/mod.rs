@@ -10,8 +10,9 @@ mod pytorch;
 mod runtime;
 mod videos;
 
+pub(crate) use installer::managed_folder;
 pub(crate) use process::host_command;
-pub(crate) use runtime::{is_packaged, models_for, runtime_summary};
+pub(crate) use runtime::{environment_python, models_for, python_command, runtime_summary};
 
 use async_channel::Sender;
 use images::run_images;
@@ -88,7 +89,7 @@ fn run_inner(
     cancel: &Arc<AtomicBool>,
 ) -> Result<PathBuf, RunError> {
     if request.mode == "installer" {
-        return install_pytorch(events, cancel);
+        return install_pytorch(request, events, cancel);
     }
     if !request.input.exists() {
         return Err("The selected input no longer exists.".into());

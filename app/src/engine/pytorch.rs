@@ -27,8 +27,9 @@ pub(super) fn run_pytorch_image(
     } else {
         0
     };
-    let mut command = host_command(python_command(request.custom_python_path.as_deref()));
+    let mut command = host_command(python_command(request.custom_python_path.as_deref())?);
     command
+        .args(["-E", "-s", "-B"])
         .arg(script)
         .arg("--inputs")
         .arg(input)
@@ -68,8 +69,9 @@ pub(super) fn run_pytorch_video(
         std::process::id(),
         output.file_stem().unwrap_or_default().to_string_lossy()
     ));
-    let mut command = host_command(python_command(request.custom_python_path.as_deref()));
+    let mut command = host_command(python_command(request.custom_python_path.as_deref())?);
     command
+        .args(["-E", "-s", "-B"])
         .arg(script)
         .arg("--input")
         .arg(input)

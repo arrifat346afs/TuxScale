@@ -4,6 +4,10 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 appdir="${1:-$project_dir/app/dist/TuxScale.AppDir}"
 profile="${TUXSCALE_BUILD_PROFILE:-release}"
+if compgen -G "$appdir/usr/share/tuxscale/resources/python-env*" >/dev/null; then
+  echo "Old Python bundle found. Choose a clean AppDir: $appdir" >&2
+  exit 1
+fi
 case "$profile" in
   release) binary_dir=release ;;
   dev) binary_dir=debug ;;
@@ -21,7 +25,6 @@ fi
 for resource in models python linux; do
   cp -a "$project_dir/resources/$resource" "$appdir/usr/share/tuxscale/resources/"
 done
-bash "$project_dir/app/scripts/bundle-python.sh" "$appdir"
 install -m644 "$project_dir/resources/icon.png" \
   "$appdir/usr/share/icons/hicolor/512x512/apps/io.github.arrifat346afs.TuxScale.png"
 cat > "$appdir/io.github.arrifat346afs.TuxScale.desktop" <<'DESKTOP'
@@ -56,7 +59,6 @@ install -m644 "$project_dir/resources/icon.png" "$appdir/io.github.arrifat346afs
 install -m755 "$project_dir/app/scripts/apprun.sh" "$appdir/AppRun"
 
 if [[ "${TUXSCALE_SKIP_APPIMAGE:-0}" != 1 ]] && command -v appimagetool >/dev/null 2>&1; then
-  bash "$project_dir/app/scripts/compress-python.sh" "$appdir"
   ARCH=x86_64 appimagetool --comp zstd \
     --mksquashfs-opt -b --mksquashfs-opt 1M \
     --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
